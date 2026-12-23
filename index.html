@@ -1,0 +1,250 @@
+ <!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Рисовалка">
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="manifest" href="manifest.json">
+  <title>Кото-Рисовалка</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body {
+      margin: 0; padding: 10px; font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #fff5f7; display: flex; flex-direction: column; align-items: center;
+      height: 100dvh; overflow: hidden;
+    }
+    .header {
+      width: 100%; max-width: 500px; display: flex; justify-content: space-between;
+      align-items: center; margin-bottom: 8px; gap: 6px;
+    }
+    .task-box {
+      background: #ffe3ec; padding: 6px 12px; border-radius: 12px; font-size: 13px;
+      font-weight: 600; color: #c9184a; flex: 1; text-align: center;
+    }
+    button {
+      background: #ff758f; color: white; border: none; border-radius: 10px;
+      padding: 8px 10px; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    button:active { transform: scale(0.95); }
+    button.sec { background: #adb5bd; }
+    button.active { background: #c9184a; box-shadow: 0 0 0 2px #ffb3c1; }
+    canvas {
+      background: white; border-radius: 16px; box-shadow: 0 4px 15px rgba(255, 117, 143, 0.2);
+      touch-action: none; width: 100%; max-width: 500px; flex: 1;
+    }
+    .controls {
+      width: 100%; max-width: 500px; margin-top: 8px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; align-items: center; }
+    .color-btn {
+      width: 28px; height: 28px; border-radius: 50%; border: 2px solid white;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.15); flex-shrink: 0;
+    }
+    .color-btn.active { transform: scale(1.15); border-color: #333; }
+    .sliders { display: flex; gap: 10px; font-size: 12px; color: #590d22; align-items: center; }
+    .sliders input { flex: 1; }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <button onclick="newTask()">🎲 Задание</button>
+    <div class="task-box" id="taskText">Свободное рисование 🎨</div>
+    <button class="sec" onclick="undo()">↩️</button>
+    <button onclick="saveImg()">💾</button>
+  </div>
+
+  <canvas id="canvas"></canvas>
+
+  <div class="controls">
+    <div class="row" id="colors"></div>
+    <div class="row">
+      <button class="tool active" data-tool="brush" onclick="setTool('brush', this)">🖌️ Обычная</button>
+      <button class="tool" data-tool="neon" onclick="setTool('neon', this)">⚡ Неон</button>
+      <button class="tool" data-tool="rainbow" onclick="setTool('rainbow', this)">🌈 Радуга</button>
+      <button class="tool" data-tool="sparkle" onclick="setTool('sparkle', this)">✨ Блёстки</button>
+      <button class="tool" data-tool="eraser" onclick="setTool('eraser', this)">🧽 Ластик</button>
+      <button onclick="drawCatTemplate()">🐱 Раскраска</button>
+      <button class="sec" onclick="clearCanvas()">🗑️</button>
+    </div>
+    <div class="row">
+      <span style="font-size:12px;">Штампы:</span>
+      <button class="tool" onclick="setStamp('🐱', this)">🐱</button>
+      <button class="tool" onclick="setStamp('🐾', this)">🐾</button>
+      <button class="tool" onclick="setStamp('🧶', this)">🧶</button>
+      <button class="tool" onclick="setStamp('🐟', this)">🐟</button>
+      <button class="tool" onclick="setStamp('💖', this)">💖</button>
+      <button class="tool" onclick="setStamp('👑', this)">👑</button>
+    </div>
+    <div class="sliders">
+      <span>Размер:</span><input type="range" id="sizeRange" min="2" max="60" value="8">
+      <span>Поворот штампа:</span><input type="range" id="angleRange" min="-180" max="180" value="0">
+    </div>
+  </div>
+
+<script>
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  let painting = false, tool = 'brush', color = '#ff4d6d', stamp = '', hue = 0;
+  let history = [];
+  const palette = ['#ff4d6d', '#ff9e00', '#ffd000', '#38b000', '#00b4d8', '#7209b7', '#f72585', '#6c584c', '#2b2d42', '#ffffff'];
+  const tasks = ['Нарисуй котика в короне 👑', 'Котик играет с клубком 🧶', 'Космический кот 🚀', 'Кот на радуге 🌈', 'Котик ест рыбку 🐟'];
+
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = rect.width;
+    canvas.height = rect.height;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    saveState();
+  }
+  window.addEventListener('load', resize);
+
+  const colorsDiv = document.getElementById('colors');
+  palette.forEach((c, i) => {
+    const b = document.createElement('div');
+    b.className = 'color-btn' + (i === 0 ? ' active' : '');
+    b.style.background = c;
+    b.onclick = () => {
+      document.querySelectorAll('.color-btn').forEach(el => el.classList.remove('active'));
+      b.classList.add('active');
+      color = c;
+      if (tool === 'eraser' || tool === 'stamp') setTool('brush', document.querySelector('[data-tool="brush"]'));
+    };
+    colorsDiv.appendChild(b);
+  });
+
+  function setTool(t, btn) {
+    tool = t; stamp = '';
+    document.querySelectorAll('.tool').forEach(el => el.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+  }
+
+  function setStamp(s, btn) {
+    tool = 'stamp'; stamp = s;
+    document.querySelectorAll('.tool').forEach(el => el.classList.remove('active'));
+    btn.classList.add('active');
+  }
+
+  function saveState() {
+    if (history.length > 20) history.shift();
+    history.push(canvas.toDataURL());
+  }
+
+  function undo() {
+    if (history.length > 1) {
+      history.pop();
+      const img = new Image();
+      img.src = history[history.length - 1];
+      img.onload = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(img, 0, 0); };
+    }
+  }
+
+  function getPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    return { x: clientX - rect.left, y: clientY - rect.top };
+  }
+
+  function start(e) {
+    const pos = getPos(e);
+    if (tool === 'stamp') {
+      const size = document.getElementById('sizeRange').value * 1.5 + 20;
+      const angle = document.getElementById('angleRange').value * Math.PI / 180;
+      ctx.save();
+      ctx.translate(pos.x, pos.y);
+      ctx.rotate(angle);
+      ctx.font = `${size}px serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(stamp, 0, 0);
+      ctx.restore();
+      saveState();
+      return;
+    }
+    painting = true;
+    ctx.beginPath();
+    ctx.moveTo(pos.x, pos.y);
+    draw(e);
+  }
+
+  function draw(e) {
+    if (!painting) return;
+    const pos = getPos(e);
+    const size = document.getElementById('sizeRange').value;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = size;
+    ctx.shadowBlur = 0;
+
+    if (tool === 'eraser') {
+      ctx.strokeStyle = '#ffffff';
+    } else if (tool === 'neon') {
+      ctx.strokeStyle = '#ffffff';
+      ctx.shadowBlur = 15;
+      ctx.shadowColor = color;
+    } else if (tool === 'rainbow') {
+      ctx.strokeStyle = `hsl(${hue}, 100%, 50%)`;
+      hue = (hue + 5) % 360;
+    } else if (tool === 'sparkle') {
+      ctx.strokeStyle = color;
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = Math.random() > 0.5 ? '#ffd700' : color;
+        ctx.fillRect(pos.x + (Math.random() - 0.5) * size * 2, pos.y + (Math.random() - 0.5) * size * 2, 3, 3);
+      }
+    } else {
+      ctx.strokeStyle = color;
+    }
+    ctx.lineTo(pos.x, pos.y);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(pos.x, pos.y);
+  }
+
+  function end() {
+    if (painting) { painting = false; ctx.beginPath(); saveState(); }
+  }
+
+  canvas.addEventListener('mousedown', start);
+  canvas.addEventListener('mousemove', draw);
+  window.addEventListener('mouseup', end);
+  canvas.addEventListener('touchstart', start);
+  canvas.addEventListener('touchmove', draw);
+  window.addEventListener('touchend', end);
+
+  function newTask() {
+    document.getElementById('taskText').innerText = tasks[Math.floor(Math.random() * tasks.length)];
+  }
+
+  function clearCanvas() {
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    saveState();
+  }
+
+  function drawCatTemplate() {
+    clearCanvas();
+    const cx = canvas.width / 2, cy = canvas.height / 2;
+    ctx.strokeStyle = '#333333'; ctx.lineWidth = 4; ctx.shadowBlur = 0;
+    ctx.beginPath(); ctx.arc(cx, cy + 10, 70, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - 55, cy - 35); ctx.lineTo(cx - 65, cy - 95); ctx.lineTo(cx - 15, cy - 55); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx + 55, cy - 35); ctx.lineTo(cx + 65, cy - 95); ctx.lineTo(cx + 15, cy - 55); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx - 25, cy, 8, 0, Math.PI * 2); ctx.arc(cx + 25, cy, 8, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - 8, cy + 20); ctx.lineTo(cx + 8, cy + 20); ctx.lineTo(cx, cy + 30); ctx.closePath(); ctx.stroke();
+    saveState();
+  }
+
+  function saveImg() {
+    const link = document.createElement('a');
+    link.download = 'cat-art.png';
+    link.href = canvas.toDataURL();
+    link.click();
+  }
+</script>
+</body>
+</html>
